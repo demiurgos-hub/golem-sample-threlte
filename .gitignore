@@ -1,0 +1,25 @@
+# Node, Vite and TypeScript
+node_modules/
+/web/dist/
+.vite/
+*.tsbuildinfo
+
+# Local Go workspace and compiled binaries
+/go.work
+/go.work.sum
+*.exe
+*.test
+/server
+
+# Playwright and temporary output
+.tmp/
+*.log
+test-results/
+playwright-report/
+
+# Local settings
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db

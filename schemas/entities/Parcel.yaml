@@ -1,0 +1,9 @@
+entity: Parcel
+persistent: false
+global: true
+vars:
+  q_x: { tag: 1, type: float, physics: orientation_x }
+  q_y: { tag: 2, type: float, physics: orientation_y }
+  q_z: { tag: 3, type: float, physics: orientation_z }
+  q_w: { tag: 4, type: float, physics: orientation_w }
+  reset_id: { tag: 5, type: int32 }

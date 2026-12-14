@@ -1,0 +1,7 @@
+entity: Courier
+persistent: false
+global: true
+vars:
+  mine: { tag: 1, type: bool, visibility: owner }
+  heading: { tag: 2, type: float }
+  reset_id: { tag: 3, type: int32 }

@@ -1,0 +1,7 @@
+entity: Lift
+persistent: false
+global: true
+vars:
+  phase: { tag: 1, type: string }
+  occupied: { tag: 2, type: bool }
+  trip: { tag: 3, type: int32 }

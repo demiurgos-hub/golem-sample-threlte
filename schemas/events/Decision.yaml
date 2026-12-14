@@ -1,0 +1,8 @@
+event: Decision
+target: session
+delivery: reliable_ordered
+fields:
+  serial: { tag: 1, type: int32 }
+  accepted: { tag: 2, type: bool }
+  reason: { tag: 3, type: string }
+  trip: { tag: 4, type: int32 }

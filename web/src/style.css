@@ -1,0 +1,289 @@
+:root {
+  --ink: #102832;
+  --milk: #fff1d0;
+  --green: #39ccaa;
+  --yellow: #ffb52e;
+  color: var(--milk);
+  background: #99ccdb;
+  font:
+    500 clamp(12px, 0.89vw, 16px)/1.4 'IBM Plex Mono',
+    monospace;
+}
+* {
+  box-sizing: border-box;
+}
+main {
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
+}
+button {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+button:hover {
+  color: var(--green);
+}
+.plate,
+.verb {
+  background: rgb(13 37 47 / 0.95);
+  border: 1px solid #fff1d044;
+  box-shadow:
+    0 3px 0 #071a2270,
+    0 6px 16px #16343f28;
+  border-radius: 0.6rem;
+  position: absolute;
+}
+header,
+.status,
+nav,
+nav > *,
+.travel,
+.verb,
+h2,
+.row,
+.change {
+  display: flex;
+  align-items: center;
+}
+header {
+  left: 2.1vw;
+  top: 3.3vh;
+  padding: 0.9em 1.35em 0.95em 1.1em;
+  gap: 1em;
+}
+header svg {
+  width: 3.18em;
+  shape-rendering: crispEdges;
+}
+header div {
+  padding-left: 1em;
+  border-left: 1px solid #fff1d04d;
+}
+small {
+  font-size: 0.89em;
+  letter-spacing: 0.13em;
+}
+b {
+  color: var(--green);
+  font-weight: 500;
+}
+h1,
+h2,
+.verb,
+.travel,
+.change {
+  font:
+    700 2.6em/1 'Barlow Condensed',
+    sans-serif;
+  margin: 0;
+}
+h1 {
+  margin-top: 0.065em;
+  letter-spacing: 0.01em;
+}
+.status {
+  right: 2.1vw;
+  top: 3.3vh;
+  padding: 0.8em 1.1em;
+  gap: 0.65em;
+}
+.status i {
+  border-radius: 100%;
+  width: 0.65em;
+  height: 0.65em;
+  background: var(--green);
+  box-shadow: 0 0 0 0.25em #39ccaa20;
+}
+.status span {
+  color: var(--green);
+  border-right: 1px solid #fff1d044;
+  padding-right: 0.95em;
+}
+.status svg {
+  margin-left: 0.27em;
+}
+nav {
+  bottom: 3.7vh;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 0.8em 0.32em;
+}
+nav > * {
+  gap: 0.65em;
+  padding: 0 1.15em;
+  border-left: 1px solid #fff1d02e;
+}
+nav > *:first-child {
+  border: 0;
+}
+kbd {
+  font:
+    500 1em 'IBM Plex Mono',
+    monospace;
+  color: var(--ink);
+  background: var(--milk);
+  border-radius: 0.26em;
+  box-shadow: 0 2px #ad9e81;
+  padding: 0.13em 0.42em;
+  min-width: 1.55em;
+  text-align: center;
+}
+button:hover kbd {
+  background: var(--green);
+}
+.pointer {
+  position: absolute;
+  transform: translate(-50%, 0);
+  filter: drop-shadow(0 3px 6px #0e223650);
+  white-space: nowrap;
+}
+.pointer:before {
+  content: '';
+  position: absolute;
+  top: -0.55em;
+  left: calc(50% - 0.65em);
+  width: 1.3em;
+  height: 1.3em;
+  background: var(--ink);
+  transform: rotate(45deg);
+}
+.verb,
+.travel {
+  position: relative;
+  padding: 0.42em 0.74em;
+  font-size: 1.69em;
+  gap: 0.54em;
+  letter-spacing: 0.012em;
+}
+.verb {
+  background: var(--yellow);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  box-shadow: 0 3px var(--ink);
+}
+.verb kbd {
+  color: var(--milk);
+  background: var(--ink);
+  font-size: 0.76em;
+  box-shadow: none;
+  padding: 0.13em 0.5em;
+}
+.verb:hover {
+  background: #ffcf66;
+  color: var(--ink);
+}
+.verb:hover kbd {
+  background: var(--ink);
+}
+strong {
+  font: 500 1.16em/1 'IBM Plex Mono';
+}
+.travel {
+  padding: 0.58em 0.9em 0.68em;
+  overflow: hidden;
+}
+.travel b {
+  font: 500 0.78em 'IBM Plex Mono';
+}
+.travel div {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 0.2em;
+  background: var(--green);
+}
+output,
+.error {
+  top: 4.5vh;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1em 1.5em;
+  color: var(--milk);
+  border-bottom: 3px solid var(--green);
+}
+.error {
+  top: 45%;
+  border-color: #f57558;
+}
+aside {
+  top: calc(3.3vh + 4.25em);
+  right: 2.1vw;
+  width: 25em;
+  max-height: 74vh;
+  overflow: auto;
+  padding: 1.4em 1.5em;
+  background: #102832f7 !important;
+}
+h2,
+.row,
+.change {
+  justify-content: space-between;
+}
+h2 {
+  font-size: 2em;
+  border-bottom: 1px solid #ffffff36;
+  padding-bottom: 0.5em;
+  margin-bottom: 0.6em;
+}
+aside small {
+  display: block;
+  color: var(--green);
+  margin: 1.1em 0 0.35em;
+}
+.row {
+  margin-top: 0.4em;
+}
+.row span {
+  color: #c6ddd7;
+}
+.change {
+  font-size: 1.45em;
+  width: 100%;
+  padding: 0.55em 0.75em;
+  background: var(--green);
+  color: var(--ink);
+  border-radius: 0.3em;
+  margin-top: 1em;
+}
+.change:hover {
+  color: var(--ink);
+  background: var(--milk);
+}
+.back {
+  position: absolute;
+  right: 2.1vw;
+  top: 12%;
+  width: auto;
+}
+@media (max-width: 850px) {
+  nav {
+    flex-wrap: wrap;
+    width: 94%;
+    justify-content: center;
+    gap: 1em 0;
+    font-size: 11px;
+  }
+  nav > * {
+    padding: 0 0.65em;
+  }
+  .status {
+    gap: 0.5em;
+    flex-wrap: wrap;
+    max-width: 38vw;
+  }
+  header {
+    font-size: 10px;
+  }
+  output {
+    top: 17%;
+    white-space: nowrap;
+  }
+}

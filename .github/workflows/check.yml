@@ -1,0 +1,26 @@
+name: Sky Foundry
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GOWORK: 'off'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: go mod download && go mod verify
+      - run: go tool golem-bake --check
+      - run: go build ./cmd/server
+      - run: npm run check
+      - run: npm test
+      - run: npm run build

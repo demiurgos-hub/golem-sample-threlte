@@ -1,0 +1,5 @@
+event: Arrival
+target: global
+delivery: reliable_ordered
+fields:
+  trip: { tag: 1, type: int32 }

@@ -1,0 +1,11 @@
+entity: MaintenanceBot
+persistent: false
+global: true
+vars:
+  activity: { tag: 1, type: string }
+  destination: { tag: 2, type: string }
+  route: { tag: 3, type: string }
+  # Remaining server waypoints in X/Z pairs, in walking order.
+  path_xz: { tag: 4, type: list<float> }
+  heading: { tag: 5, type: float }
+  reset_id: { tag: 6, type: int32 }

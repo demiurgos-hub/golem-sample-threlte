@@ -1,0 +1,6 @@
+command: RequestLift
+target: entity
+entity_type: Courier
+fields:
+  station: { tag: 2, type: string }
+  serial: { tag: 3, type: int32 }

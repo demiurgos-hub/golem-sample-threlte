@@ -1,0 +1,5 @@
+command: Nudge
+target: entity
+entity_type: Courier
+fields:
+  serial: { tag: 2, type: int32 }

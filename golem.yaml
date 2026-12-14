@@ -1,0 +1,18 @@
+entity_schema: schemas/entities
+command_schema: schemas/commands
+event_schema: schemas/events
+simulation:
+  dimensions: 3
+proto:
+  package: foundry
+  go_package: golem-sample-threlte/internal/generated
+  out: internal/generated/entities.proto
+integrations:
+  go-server:
+    out: internal/generated
+    package: generated
+  js-client:
+    out: web/src/protocol
+  threlte:
+    out: web/src/threlte
+    protocol_import: ../protocol/

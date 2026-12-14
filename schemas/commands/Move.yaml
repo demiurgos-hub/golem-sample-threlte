@@ -1,0 +1,6 @@
+command: Move
+target: entity
+entity_type: Courier
+fields:
+  dx: { tag: 2, type: float }
+  dz: { tag: 3, type: float }
