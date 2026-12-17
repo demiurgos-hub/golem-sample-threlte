@@ -204,7 +204,10 @@ test('two riders, persistent scene swap, catch, late join and fresh bootstrap', 
     await state(p, 'players', '1')
     await expect(p.locator('canvas')).toHaveAttribute('data-views', /^\d+(,\d+){3}$/)
     await stop()
-    await state(p, 'status', /reconnecting|disconnected|failed/)
+    // A hard stop sends no QUIC close frame. Allow Chromium to detect the idle connection.
+    await expect(p.locator('main')).toHaveAttribute('data-status', /reconnecting|disconnected|failed/, {
+      timeout: 45000,
+    })
     await start()
     const retry = p.getByRole('button', { name: 'Retry' })
     if (await retry.isVisible()) await retry.click()

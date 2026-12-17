@@ -3,6 +3,7 @@ package generated
 
 import (
 	"sync"
+	_atomic "sync/atomic"
 
 	"github.com/demiurgos-hub/golem-engine/golem"
 	"github.com/demiurgos-hub/golem-engine/golem/pb"
@@ -25,20 +26,21 @@ const (
 )
 
 type SyncedMaintenanceBot struct {
-	mu            sync.Mutex
-	entityID      int64
-	posX          float32
-	posY          float32
-	posZ          float32
+	mu       sync.Mutex
+	entityID int64
+	posX     float32
+	posY     float32
+	posZ     float32
+	// Keep position reads beside the lock and dirty mask.
+	dirty         uint64
+	lastFlushMask uint64
+	revision      uint64
 	activity      string
 	destination   string
 	route         string
 	pathXz        []float32
 	heading       float32
 	resetId       int32
-	dirty         uint64
-	lastFlushMask uint64
-	revision      uint64
 	// golem_dirtyHandle tells the registry about the first change since a
 	// flush (see BindDirtyHandle); nil while the registry polls this entity.
 	golem_dirtyHandle *golem.DirtyHandle
@@ -284,16 +286,14 @@ func (s *SyncedMaintenanceBot) SetHeading(v float32) {
 }
 
 func (s *SyncedMaintenanceBot) ResetId() int32 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.resetId
+	return _atomic.LoadInt32(&s.resetId)
 }
 
 func (s *SyncedMaintenanceBot) SetResetId(v int32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.resetId != v {
-		s.resetId = v
+		_atomic.StoreInt32(&s.resetId, v)
 		s.golem_markDirty(maintenanceBotFieldResetId)
 		s.revision++
 	}
@@ -373,49 +373,154 @@ func (s *SyncedMaintenanceBot) FullState() *MaintenanceBotState {
 	}
 }
 
+// Golem_DirectFlushSelf returns the concrete *SyncedMaintenanceBot pointer so the
+// registry enables direct slab flushing only when this entity is not wrapped
+// by an outer type that may override FlushUpdate.
+func (s *SyncedMaintenanceBot) Golem_DirectFlushSelf() any { return s }
+
+// golem_appendDeltaLocked appends an EntityUpdate carrying MaintenanceBotDelta for
+// mask directly into dst without intermediate delta/envelope allocations.
+// Caller holds s.mu.
+func (s *SyncedMaintenanceBot) golem_appendDeltaLocked(_dst []byte, _mask uint64) []byte {
+	_d := s.deltaFromMaskLocked(_mask)
+	var _buf [128]byte
+	_inner := _d.golemAppendMarshal(_buf[:0])
+	return pb.AppendFramedMessage(_dst, _golemEntityTagMaintenanceBotDelta, _inner)
+}
+
+// Golem_AppendFlushUpdate flushes dirty fields directly into dst and returns
+// the extended slice and flushed field mask (0 if nothing changed).
+// Only the registry may pass its currently dequeued handle.
+func (s *SyncedMaintenanceBot) Golem_AppendFlushUpdate(_dst []byte, _queued *golem.DirtyHandle) ([]byte, uint64, error) {
+	s.mu.Lock()
+	_mask := s.dirty
+	s.lastFlushMask = _mask
+	s.dirty = 0
+	if _mask == 0 {
+		if _queued != nil && _queued == s.golem_dirtyHandle {
+			_queued.ClearQueued()
+		}
+		s.mu.Unlock()
+		return _dst, 0, nil
+	}
+	_dst = s.golem_appendDeltaLocked(_dst, _mask)
+	s.mu.Unlock()
+	return _dst, _mask, nil
+}
+
+// Golem_AppendDeltaMask appends an EntityUpdate delta for the current values
+// selected by mask directly into dst.
+func (s *SyncedMaintenanceBot) Golem_AppendDeltaMask(_dst []byte, _mask uint64) ([]byte, error) {
+	if _mask == 0 {
+		return _dst, nil
+	}
+	s.mu.Lock()
+	_dst = s.golem_appendDeltaLocked(_dst, _mask)
+	s.mu.Unlock()
+	return _dst, nil
+}
+
 func (s *SyncedMaintenanceBot) FlushUpdate() ([]byte, error) {
-	d := s.FlushDelta()
-	if d == nil {
-		return nil, nil
+	var _buf [128]byte
+	_out, _mask, _err := s.Golem_AppendFlushUpdate(_buf[:0], nil)
+	if _err != nil || _mask == 0 {
+		return nil, _err
 	}
-	msg := &EntityUpdate{
-		Payload: &EntityUpdate_MaintenanceBotDelta{MaintenanceBotDelta: d},
-	}
-	return msg.Marshal(), nil
+	return append([]byte(nil), _out...), nil
 }
 
 // MarshalDeltaMask returns an EntityUpdate delta for the current values in mask.
 func (s *SyncedMaintenanceBot) MarshalDeltaMask(mask uint64) ([]byte, error) {
-	s.mu.Lock()
-	d := s.deltaFromMaskLocked(mask)
-	s.mu.Unlock()
-	if d == nil {
+	if mask == 0 {
 		return nil, nil
 	}
-	msg := &EntityUpdate{
-		Payload: &EntityUpdate_MaintenanceBotDelta{MaintenanceBotDelta: d},
+	var _buf [128]byte
+	_out, _err := s.Golem_AppendDeltaMask(_buf[:0], mask)
+	if _err != nil || len(_out) == 0 {
+		return nil, _err
 	}
-	return msg.Marshal(), nil
+	return append([]byte(nil), _out...), nil
+}
+
+// golem_appendCompactDeltaLocked appends a compact datagram record for mask
+// directly into dst without intermediate delta struct or slice allocations.
+// Caller holds s.mu.
+func (s *SyncedMaintenanceBot) golem_appendCompactDeltaLocked(_dst []byte, _mask uint64) []byte {
+	_d := s.deltaFromMaskLocked(_mask)
+	_d.EntityId = 0
+	_d.Revision = 0
+	_dst = pb.AppendInt64(_dst, s.entityID)
+	_dst = pb.AppendUint64(_dst, s.revision)
+	_dst = pb.AppendUint64(_dst, _mask)
+	return _d.golemAppendMarshal(_dst)
+}
+
+// Golem_AppendCompactFlushUpdate flushes dirty fields directly into dst as a
+// compact datagram record and returns the extended slice and flushed mask
+// (0 if nothing changed). Only the registry may pass its dequeued handle.
+func (s *SyncedMaintenanceBot) Golem_AppendCompactFlushUpdate(_dst []byte, _queued *golem.DirtyHandle) ([]byte, uint64, error) {
+	s.mu.Lock()
+	_mask := s.dirty
+	s.lastFlushMask = _mask
+	s.dirty = 0
+	if _mask == 0 {
+		if _queued != nil && _queued == s.golem_dirtyHandle {
+			_queued.ClearQueued()
+		}
+		s.mu.Unlock()
+		return _dst, 0, nil
+	}
+	_dst = s.golem_appendCompactDeltaLocked(_dst, _mask)
+	s.mu.Unlock()
+	return _dst, _mask, nil
+}
+
+// Golem_AppendCompactDeltaMask appends a compact datagram record for the
+// current values selected by mask directly into dst.
+func (s *SyncedMaintenanceBot) Golem_AppendCompactDeltaMask(_dst []byte, _mask uint64) ([]byte, error) {
+	if _mask == 0 {
+		return _dst, nil
+	}
+	s.mu.Lock()
+	_dst = s.golem_appendCompactDeltaLocked(_dst, _mask)
+	s.mu.Unlock()
+	return _dst, nil
 }
 
 // MarshalCompactDeltaMask returns a compact datagram record for current values in mask.
 func (s *SyncedMaintenanceBot) MarshalCompactDeltaMask(mask uint64) ([]byte, error) {
-	s.mu.Lock()
-	d := s.deltaFromMaskLocked(mask)
-	entityID := s.entityID
-	revision := s.revision
-	s.mu.Unlock()
-	if d == nil {
+	if mask == 0 {
 		return nil, nil
 	}
-	d.EntityId = 0
-	d.Revision = 0
-	w := &pb.Writer{}
-	w.Int64(entityID)
-	w.Uint64(revision)
-	w.Uint64(mask)
-	w.Raw(d.Marshal())
-	return w.Finish(), nil
+	var _buf [128]byte
+	_out, _err := s.Golem_AppendCompactDeltaMask(_buf[:0], mask)
+	if _err != nil || len(_out) == 0 {
+		return nil, _err
+	}
+	return append([]byte(nil), _out...), nil
+}
+
+// Golem_AppendFullUpdate appends the requested view to a replication buffer.
+func (s *SyncedMaintenanceBot) Golem_AppendFullUpdate(_dst []byte, _public bool) []byte {
+	var st *MaintenanceBotState
+	s.mu.Lock()
+	st = &MaintenanceBotState{
+		EntityId:    s.entityID,
+		PosX:        s.posX,
+		PosY:        s.posY,
+		PosZ:        s.posZ,
+		Revision:    s.revision,
+		Activity:    s.activity,
+		Destination: s.destination,
+		Route:       s.route,
+		PathXz:      s.pathXz,
+		Heading:     s.heading,
+		ResetId:     s.resetId,
+	}
+	s.mu.Unlock()
+	_start := len(_dst)
+	_dst = st.golemAppendMarshal(append(_dst, 0, 0))
+	return pb.PatchFramedHeader(_dst, _start, _golemEntityTagMaintenanceBotState)
 }
 
 func (s *SyncedMaintenanceBot) FullUpdate() ([]byte, error) {
@@ -441,7 +546,7 @@ func (s *SyncedMaintenanceBot) ApplyState(st *MaintenanceBotState) {
 	s.route = st.Route
 	s.pathXz = st.PathXz
 	s.heading = st.Heading
-	s.resetId = st.ResetId
+	_atomic.StoreInt32(&s.resetId, st.ResetId)
 	s.dirty = 0
 	s.lastFlushMask = 0
 }

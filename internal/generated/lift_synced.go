@@ -3,6 +3,7 @@ package generated
 
 import (
 	"sync"
+	_atomic "sync/atomic"
 
 	"github.com/demiurgos-hub/golem-engine/golem"
 	"github.com/demiurgos-hub/golem-engine/golem/pb"
@@ -22,17 +23,18 @@ const (
 )
 
 type SyncedLift struct {
-	mu            sync.Mutex
-	entityID      int64
-	posX          float32
-	posY          float32
-	posZ          float32
-	phase         string
-	occupied      bool
-	trip          int32
+	mu       sync.Mutex
+	entityID int64
+	posX     float32
+	posY     float32
+	posZ     float32
+	// Keep position reads beside the lock and dirty mask.
 	dirty         uint64
 	lastFlushMask uint64
 	revision      uint64
+	phase         string
+	occupied      bool
+	trip          int32
 	// golem_dirtyHandle tells the registry about the first change since a
 	// flush (see BindDirtyHandle); nil while the registry polls this entity.
 	golem_dirtyHandle *golem.DirtyHandle
@@ -229,16 +231,14 @@ func (s *SyncedLift) SetOccupied(v bool) {
 }
 
 func (s *SyncedLift) Trip() int32 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.trip
+	return _atomic.LoadInt32(&s.trip)
 }
 
 func (s *SyncedLift) SetTrip(v int32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.trip != v {
-		s.trip = v
+		_atomic.StoreInt32(&s.trip, v)
 		s.golem_markDirty(liftFieldTrip)
 		s.revision++
 	}
@@ -304,49 +304,203 @@ func (s *SyncedLift) FullState() *LiftState {
 	}
 }
 
+// Golem_DirectFlushSelf returns the concrete *SyncedLift pointer so the
+// registry enables direct slab flushing only when this entity is not wrapped
+// by an outer type that may override FlushUpdate.
+func (s *SyncedLift) Golem_DirectFlushSelf() any { return s }
+
+// golem_appendDeltaLocked appends an EntityUpdate carrying LiftDelta for
+// mask directly into dst without intermediate delta/envelope allocations.
+// Caller holds s.mu.
+func (s *SyncedLift) golem_appendDeltaLocked(_dst []byte, _mask uint64) []byte {
+	_start := len(_dst)
+	_dst = append(_dst, 0, 0)
+	if s.entityID != 0 {
+		_dst = pb.AppendTag(_dst, 1, 0)
+		_dst = pb.AppendInt64(_dst, s.entityID)
+	}
+	if _mask&liftFieldPosX != 0 {
+		_dst = pb.AppendTag(_dst, 2, 5)
+		_dst = pb.AppendFloat32(_dst, s.posX)
+	}
+	if _mask&liftFieldPosY != 0 {
+		_dst = pb.AppendTag(_dst, 3, 5)
+		_dst = pb.AppendFloat32(_dst, s.posY)
+	}
+	if _mask&liftFieldPosZ != 0 {
+		_dst = pb.AppendTag(_dst, 4, 5)
+		_dst = pb.AppendFloat32(_dst, s.posZ)
+	}
+	if s.revision != 0 {
+		_dst = pb.AppendTag(_dst, 1000, 0)
+		_dst = pb.AppendUint64(_dst, s.revision)
+	}
+	if _mask&liftFieldPhase != 0 {
+		_dst = pb.AppendTag(_dst, 5, 2)
+		_dst = pb.AppendString(_dst, s.phase)
+	}
+	if _mask&liftFieldOccupied != 0 {
+		_dst = pb.AppendTag(_dst, 6, 0)
+		_dst = pb.AppendBool(_dst, s.occupied)
+	}
+	if _mask&liftFieldTrip != 0 {
+		_dst = pb.AppendTag(_dst, 7, 0)
+		_dst = pb.AppendInt32(_dst, s.trip)
+	}
+	return pb.PatchFramedHeader(_dst, _start, _golemEntityTagLiftDelta)
+}
+
+// Golem_AppendFlushUpdate flushes dirty fields directly into dst and returns
+// the extended slice and flushed field mask (0 if nothing changed).
+// Only the registry may pass its currently dequeued handle.
+func (s *SyncedLift) Golem_AppendFlushUpdate(_dst []byte, _queued *golem.DirtyHandle) ([]byte, uint64, error) {
+	s.mu.Lock()
+	_mask := s.dirty
+	s.lastFlushMask = _mask
+	s.dirty = 0
+	if _mask == 0 {
+		if _queued != nil && _queued == s.golem_dirtyHandle {
+			_queued.ClearQueued()
+		}
+		s.mu.Unlock()
+		return _dst, 0, nil
+	}
+	_dst = s.golem_appendDeltaLocked(_dst, _mask)
+	s.mu.Unlock()
+	return _dst, _mask, nil
+}
+
+// Golem_AppendDeltaMask appends an EntityUpdate delta for the current values
+// selected by mask directly into dst.
+func (s *SyncedLift) Golem_AppendDeltaMask(_dst []byte, _mask uint64) ([]byte, error) {
+	if _mask == 0 {
+		return _dst, nil
+	}
+	s.mu.Lock()
+	_dst = s.golem_appendDeltaLocked(_dst, _mask)
+	s.mu.Unlock()
+	return _dst, nil
+}
+
 func (s *SyncedLift) FlushUpdate() ([]byte, error) {
-	d := s.FlushDelta()
-	if d == nil {
-		return nil, nil
+	var _buf [128]byte
+	_out, _mask, _err := s.Golem_AppendFlushUpdate(_buf[:0], nil)
+	if _err != nil || _mask == 0 {
+		return nil, _err
 	}
-	msg := &EntityUpdate{
-		Payload: &EntityUpdate_LiftDelta{LiftDelta: d},
-	}
-	return msg.Marshal(), nil
+	return append([]byte(nil), _out...), nil
 }
 
 // MarshalDeltaMask returns an EntityUpdate delta for the current values in mask.
 func (s *SyncedLift) MarshalDeltaMask(mask uint64) ([]byte, error) {
-	s.mu.Lock()
-	d := s.deltaFromMaskLocked(mask)
-	s.mu.Unlock()
-	if d == nil {
+	if mask == 0 {
 		return nil, nil
 	}
-	msg := &EntityUpdate{
-		Payload: &EntityUpdate_LiftDelta{LiftDelta: d},
+	var _buf [128]byte
+	_out, _err := s.Golem_AppendDeltaMask(_buf[:0], mask)
+	if _err != nil || len(_out) == 0 {
+		return nil, _err
 	}
-	return msg.Marshal(), nil
+	return append([]byte(nil), _out...), nil
+}
+
+// golem_appendCompactDeltaLocked appends a compact datagram record for mask
+// directly into dst without intermediate delta struct or slice allocations.
+// Caller holds s.mu.
+func (s *SyncedLift) golem_appendCompactDeltaLocked(_dst []byte, _mask uint64) []byte {
+	_dst = pb.AppendInt64(_dst, s.entityID)
+	_dst = pb.AppendUint64(_dst, s.revision)
+	_dst = pb.AppendUint64(_dst, _mask)
+	if _mask&liftFieldPosX != 0 {
+		_dst = pb.AppendTag(_dst, 2, 5)
+		_dst = pb.AppendFloat32(_dst, s.posX)
+	}
+	if _mask&liftFieldPosY != 0 {
+		_dst = pb.AppendTag(_dst, 3, 5)
+		_dst = pb.AppendFloat32(_dst, s.posY)
+	}
+	if _mask&liftFieldPosZ != 0 {
+		_dst = pb.AppendTag(_dst, 4, 5)
+		_dst = pb.AppendFloat32(_dst, s.posZ)
+	}
+	if _mask&liftFieldPhase != 0 {
+		_dst = pb.AppendTag(_dst, 5, 2)
+		_dst = pb.AppendString(_dst, s.phase)
+	}
+	if _mask&liftFieldOccupied != 0 {
+		_dst = pb.AppendTag(_dst, 6, 0)
+		_dst = pb.AppendBool(_dst, s.occupied)
+	}
+	if _mask&liftFieldTrip != 0 {
+		_dst = pb.AppendTag(_dst, 7, 0)
+		_dst = pb.AppendInt32(_dst, s.trip)
+	}
+	return _dst
+}
+
+// Golem_AppendCompactFlushUpdate flushes dirty fields directly into dst as a
+// compact datagram record and returns the extended slice and flushed mask
+// (0 if nothing changed). Only the registry may pass its dequeued handle.
+func (s *SyncedLift) Golem_AppendCompactFlushUpdate(_dst []byte, _queued *golem.DirtyHandle) ([]byte, uint64, error) {
+	s.mu.Lock()
+	_mask := s.dirty
+	s.lastFlushMask = _mask
+	s.dirty = 0
+	if _mask == 0 {
+		if _queued != nil && _queued == s.golem_dirtyHandle {
+			_queued.ClearQueued()
+		}
+		s.mu.Unlock()
+		return _dst, 0, nil
+	}
+	_dst = s.golem_appendCompactDeltaLocked(_dst, _mask)
+	s.mu.Unlock()
+	return _dst, _mask, nil
+}
+
+// Golem_AppendCompactDeltaMask appends a compact datagram record for the
+// current values selected by mask directly into dst.
+func (s *SyncedLift) Golem_AppendCompactDeltaMask(_dst []byte, _mask uint64) ([]byte, error) {
+	if _mask == 0 {
+		return _dst, nil
+	}
+	s.mu.Lock()
+	_dst = s.golem_appendCompactDeltaLocked(_dst, _mask)
+	s.mu.Unlock()
+	return _dst, nil
 }
 
 // MarshalCompactDeltaMask returns a compact datagram record for current values in mask.
 func (s *SyncedLift) MarshalCompactDeltaMask(mask uint64) ([]byte, error) {
-	s.mu.Lock()
-	d := s.deltaFromMaskLocked(mask)
-	entityID := s.entityID
-	revision := s.revision
-	s.mu.Unlock()
-	if d == nil {
+	if mask == 0 {
 		return nil, nil
 	}
-	d.EntityId = 0
-	d.Revision = 0
-	w := &pb.Writer{}
-	w.Int64(entityID)
-	w.Uint64(revision)
-	w.Uint64(mask)
-	w.Raw(d.Marshal())
-	return w.Finish(), nil
+	var _buf [128]byte
+	_out, _err := s.Golem_AppendCompactDeltaMask(_buf[:0], mask)
+	if _err != nil || len(_out) == 0 {
+		return nil, _err
+	}
+	return append([]byte(nil), _out...), nil
+}
+
+// Golem_AppendFullUpdate appends the requested view to a replication buffer.
+func (s *SyncedLift) Golem_AppendFullUpdate(_dst []byte, _public bool) []byte {
+	var st *LiftState
+	s.mu.Lock()
+	st = &LiftState{
+		EntityId: s.entityID,
+		PosX:     s.posX,
+		PosY:     s.posY,
+		PosZ:     s.posZ,
+		Revision: s.revision,
+		Phase:    s.phase,
+		Occupied: s.occupied,
+		Trip:     s.trip,
+	}
+	s.mu.Unlock()
+	_start := len(_dst)
+	_dst = st.golemAppendMarshal(append(_dst, 0, 0))
+	return pb.PatchFramedHeader(_dst, _start, _golemEntityTagLiftState)
 }
 
 func (s *SyncedLift) FullUpdate() ([]byte, error) {
@@ -369,7 +523,7 @@ func (s *SyncedLift) ApplyState(st *LiftState) {
 	s.revision = st.Revision
 	s.phase = st.Phase
 	s.occupied = st.Occupied
-	s.trip = st.Trip
+	_atomic.StoreInt32(&s.trip, st.Trip)
 	s.dirty = 0
 	s.lastFlushMask = 0
 }

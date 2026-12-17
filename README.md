@@ -117,6 +117,6 @@ To refresh the image above, start a fresh demo and run `npm run capture` in a se
 
 The [couriers and D-07](web/src/scene/models.ts), [maintenance bot](web/src/scene/bot.ts), [wind machinery and decks](web/src/scene/station.ts), [skyline and airship](web/src/scene/sky.ts) are built in code. The server and client share [one station layout in metres](internal/station/layout.json). The Dispatch mark lives in [controls.ts](web/src/controls.ts).
 
-[go.mod](go.mod) pins Golem Engine and its baker at v0.4.0, both physics modules at v0.1.0 and the Box3D fork. The [npm lockfile](package-lock.json) pins the matching browser packages. Barlow Condensed and IBM Plex Mono come from Fontsource under SIL OFL 1.1. The web build includes [third-party license texts](web/public/licenses/).
+[go.mod](go.mod) pins Golem Engine and its baker at v0.4.1, both physics modules at v0.1.1 and [box3d-go](https://github.com/demiurgos-hub/box3d-go) at v0.1.0. The [npm lockfile](package-lock.json) pins the matching browser packages. Barlow Condensed and IBM Plex Mono come from Fontsource under SIL OFL 1.1. The web build includes [third-party license texts](web/public/licenses/).
 
 Sky Foundry is the second station in Golem Dispatch. Explore [Sluice Vault, the Phaser sample](https://github.com/demiurgos-hub/golem-sample-phaser), for a 2D example of Golem's interest management.
